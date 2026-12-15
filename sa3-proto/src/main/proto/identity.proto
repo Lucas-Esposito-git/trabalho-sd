@@ -1,0 +1,44 @@
+// SA3 Marketplace - Servico de Identidade (Autenticacao).
+// Emite tokens JWT (RS256) que sao validados de forma distribuida
+// pelos demais servicos usando apenas a chave publica.
+syntax = "proto3";
+
+package sa3.identity.v1;
+
+import "common.proto";
+
+option java_multiple_files = true;
+option java_package = "br.senai.fatesg.sa3.proto.identity";
+option java_outer_classname = "IdentityProto";
+
+service IdentityService {
+  // Publico: troca credenciais (usuario/senha) por um access token JWT.
+  rpc Login (LoginRequest) returns (LoginResponse);
+
+  // Protegido: retorna a identidade extraida do JWT enviado nos metadados.
+  rpc WhoAmI (WhoAmIRequest) returns (Principal);
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  string access_token = 1;        // JWT compacto (header.payload.signature)
+  string token_type = 2;          // sempre "Bearer"
+  int64 expires_in_seconds = 3;
+  sa3.common.v1.Role role = 4;
+  string tenant_id = 5;           // preenchido apenas para MERCHANT
+}
+
+message WhoAmIRequest {}
+
+message Principal {
+  string subject = 1;             // claim "sub" (id do usuario)
+  string username = 2;
+  sa3.common.v1.Role role = 3;
+  string tenant_id = 4;
+  string token_id = 5;            // claim "jti"
+  int64 expires_at_epoch_seconds = 6;
+}
