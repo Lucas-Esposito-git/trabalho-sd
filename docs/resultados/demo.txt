@@ -1,0 +1,163 @@
+========================================================================================
+  SA3 Marketplace Multi-Tenant - demonstracao de Autenticacao, Autorizacao e Auditoria
+========================================================================================
+
+== 1. AUTENTICACAO (JWT RS256 emitido pelo identity-service)
+[OK]   01 anonimo            Login lojista.alfa com senha incorreta                  -> UNAUTHENTICATED
+[OK]   02 lojista.alfa       Login com credenciais validas                           -> OK
+[OK]   03 lojista.beta       Login com credenciais validas                           -> OK
+[OK]   04 entregador.joao    Login com credenciais validas                           -> OK
+[OK]   05 entregador.maria   Login com credenciais validas                           -> OK
+[OK]   06 lojista.alfa       WhoAmI (claims extraidas do JWT)                        -> OK
+[OK]   07 anonimo            ListOrders sem token                                    -> UNAUTHENTICATED
+[OK]   08 atacante           ListOrders com JWT adulterado (role=ADMIN)              -> UNAUTHENTICATED
+
+== 2. AUTORIZACAO - isolamento multi-tenant (RBAC no interceptor + ABAC no servico)
+[OK]   09 lojista.alfa       ListOrders (escopo proprio)                             -> OK
+[OK]   10 lojista.alfa       ListOrders forjando merchant_id=loja-beta               -> PERMISSION_DENIED
+[OK]   11 lojista.alfa       GetOrder ORD-2001 (pedido da loja-beta)                 -> PERMISSION_DENIED
+[OK]   12 lojista.alfa       ListProducts (escopo proprio)                           -> OK
+[OK]   13 lojista.alfa       ListPayouts (repasses proprios)                         -> OK
+[OK]   14 admin              ListPayouts (escopo global)                             -> OK
+[OK]   15 entregador.joao    ListPayouts (papel sem permissao)                       -> PERMISSION_DENIED
+[OK]   16 entregador.joao    ListOrders (somente atribuidos a ele)                   -> OK
+
+== 3. AUTORIZACAO - alteracao de precos (auditada com valor anterior/novo)
+[OK]   17 lojista.alfa       UpdateProductPrice P-ALFA-1 (+10%)                      -> OK
+[OK]   18 lojista.alfa       UpdateProductPrice P-ALFA-1 (+200%, acima do limite ABAC) -> PERMISSION_DENIED
+[OK]   19 lojista.alfa       UpdateProductPrice P-BETA-1 (produto de outro tenant)   -> PERMISSION_DENIED
+[OK]   20 admin              UpdateProductPrice P-BETA-1 (+200%, ADMIN sem limite)   -> OK
+[OK]   21 entregador.joao    UpdateProductPrice P-ALFA-1 (papel sem permissao)       -> PERMISSION_DENIED
+
+== 4. AUTORIZACAO - transicoes de status (papel + atributo + maquina de estados)
+[OK]   22 entregador.joao    ORD-1001 READY_FOR_PICKUP -> IN_TRANSIT                 -> OK
+[OK]   23 entregador.maria   ORD-1001 -> DELIVERED (pedido nao atribuido a ela)      -> PERMISSION_DENIED
+[OK]   24 entregador.joao    ORD-1001 -> CONFIRMED (status proibido ao entregador)   -> PERMISSION_DENIED
+[OK]   25 entregador.joao    ORD-1001 IN_TRANSIT -> DELIVERED                        -> OK
+[OK]   26 lojista.alfa       ORD-1002 CREATED -> CONFIRMED                           -> OK
+[OK]   27 lojista.alfa       ORD-1002 -> DELIVERED (status proibido ao lojista)      -> PERMISSION_DENIED
+[OK]   28 lojista.beta       ORD-1002 -> CANCELED (pedido de outro tenant)           -> PERMISSION_DENIED
+[OK]   29 admin              ORD-1001 DELIVERED -> CANCELED (transicao invalida)     -> FAILED_PRECONDITION
+[OK]   30 admin              ORD-2002 CONFIRMED -> CANCELED                          -> OK
+[OK]   31 lojista.alfa       WatchOrders (server streaming filtrado por tenant)      -> OK
+[OK]   32 lojista.beta       WatchOrders (server streaming filtrado por tenant)      -> OK
+[OK]   33 entregador.joao    WatchOrders (somente pedidos atribuidos)                -> OK
+
+== 5. AUDITORIA (mTLS + hash chain SHA-256 + relogio de Lamport)
+[OK]   34 cliente sem certificado AuditService.Query sem certificado cliente (mTLS)       -> UNAVAILABLE
+[OK]   35 cert marketplace-client AuditService.Append (certificado nao autorizado a escrever) -> PERMISSION_DENIED
+[OK]   36 lojista.alfa       AuditService.Query (somente ADMIN)                      -> PERMISSION_DENIED
+[OK]   37 admin              AuditService.Query PRICE_CHANGE (server streaming)      -> OK
+[OK]   38 admin              AuditService.VerifyChain (integridade da trilha)        -> OK
+
+== RESUMO DOS CENARIOS
+#   ATOR               OPERACAO                                                ESPERADO            OBTIDO              OK
+1   anonimo            Login lojista.alfa com senha incorreta                  UNAUTHENTICATED     UNAUTHENTICATED     sim
+2   lojista.alfa       Login com credenciais validas                           OK                  OK                  sim
+3   lojista.beta       Login com credenciais validas                           OK                  OK                  sim
+4   entregador.joao    Login com credenciais validas                           OK                  OK                  sim
+5   entregador.maria   Login com credenciais validas                           OK                  OK                  sim
+6   lojista.alfa       WhoAmI (claims extraidas do JWT)                        OK                  OK                  sim
+7   anonimo            ListOrders sem token                                    UNAUTHENTICATED     UNAUTHENTICATED     sim
+8   atacante           ListOrders com JWT adulterado (role=ADMIN)              UNAUTHENTICATED     UNAUTHENTICATED     sim
+9   lojista.alfa       ListOrders (escopo proprio)                             OK                  OK                  sim
+10  lojista.alfa       ListOrders forjando merchant_id=loja-beta               PERMISSION_DENIED   PERMISSION_DENIED   sim
+11  lojista.alfa       GetOrder ORD-2001 (pedido da loja-beta)                 PERMISSION_DENIED   PERMISSION_DENIED   sim
+12  lojista.alfa       ListProducts (escopo proprio)                           OK                  OK                  sim
+13  lojista.alfa       ListPayouts (repasses proprios)                         OK                  OK                  sim
+14  admin              ListPayouts (escopo global)                             OK                  OK                  sim
+15  entregador.joao    ListPayouts (papel sem permissao)                       PERMISSION_DENIED   PERMISSION_DENIED   sim
+16  entregador.joao    ListOrders (somente atribuidos a ele)                   OK                  OK                  sim
+17  lojista.alfa       UpdateProductPrice P-ALFA-1 (+10%)                      OK                  OK                  sim
+18  lojista.alfa       UpdateProductPrice P-ALFA-1 (+200%, acima do limite ... PERMISSION_DENIED   PERMISSION_DENIED   sim
+19  lojista.alfa       UpdateProductPrice P-BETA-1 (produto de outro tenant)   PERMISSION_DENIED   PERMISSION_DENIED   sim
+20  admin              UpdateProductPrice P-BETA-1 (+200%, ADMIN sem limite)   OK                  OK                  sim
+21  entregador.joao    UpdateProductPrice P-ALFA-1 (papel sem permissao)       PERMISSION_DENIED   PERMISSION_DENIED   sim
+22  entregador.joao    ORD-1001 READY_FOR_PICKUP -> IN_TRANSIT                 OK                  OK                  sim
+23  entregador.maria   ORD-1001 -> DELIVERED (pedido nao atribuido a ela)      PERMISSION_DENIED   PERMISSION_DENIED   sim
+24  entregador.joao    ORD-1001 -> CONFIRMED (status proibido ao entregador)   PERMISSION_DENIED   PERMISSION_DENIED   sim
+25  entregador.joao    ORD-1001 IN_TRANSIT -> DELIVERED                        OK                  OK                  sim
+26  lojista.alfa       ORD-1002 CREATED -> CONFIRMED                           OK                  OK                  sim
+27  lojista.alfa       ORD-1002 -> DELIVERED (status proibido ao lojista)      PERMISSION_DENIED   PERMISSION_DENIED   sim
+28  lojista.beta       ORD-1002 -> CANCELED (pedido de outro tenant)           PERMISSION_DENIED   PERMISSION_DENIED   sim
+29  admin              ORD-1001 DELIVERED -> CANCELED (transicao invalida)     FAILED_PRECONDITION FAILED_PRECONDITION sim
+30  admin              ORD-2002 CONFIRMED -> CANCELED                          OK                  OK                  sim
+31  lojista.alfa       WatchOrders (server streaming filtrado por tenant)      OK                  OK                  sim
+32  lojista.beta       WatchOrders (server streaming filtrado por tenant)      OK                  OK                  sim
+33  entregador.joao    WatchOrders (somente pedidos atribuidos)                OK                  OK                  sim
+34  cliente sem certificado AuditService.Query sem certificado cliente (mTLS)       UNAVAILABLE         UNAVAILABLE         sim
+35  cert marketplace-client AuditService.Append (certificado nao autorizado a es... PERMISSION_DENIED   PERMISSION_DENIED   sim
+36  lojista.alfa       AuditService.Query (somente ADMIN)                      PERMISSION_DENIED   PERMISSION_DENIED   sim
+37  admin              AuditService.Query PRICE_CHANGE (server streaming)      OK                  OK                  sim
+38  admin              AuditService.VerifyChain (integridade da trilha)        OK                  OK                  sim
+
+Detalhes:
+  01 AUTHN: credenciais invalidas
+  02 JWT 691 bytes {"iss":"sa3-identity","sub":"u-alfa","aud":["sa3-marketplace"],"jti":"d7ae59a2-bb7a-473b-ac18-8519f7a8cae7","iat":1797375091,"nbf":1797375091,"...
+  03 JWT 691 bytes {"iss":"sa3-identity","sub":"u-beta","aud":["sa3-marketplace"],"jti":"1a0b9cad-c661-46f0-bccc-554eaf4fa24a","iat":1797375091,"nbf":1797375091,"...
+  04 JWT 662 bytes {"iss":"sa3-identity","sub":"u-joao","aud":["sa3-marketplace"],"jti":"0433d409-722c-49ba-bb6b-8e0047b37ead","iat":1797375091,"nbf":1797375091,"...
+  05 JWT 664 bytes {"iss":"sa3-identity","sub":"u-maria","aud":["sa3-marketplace"],"jti":"3e52e4ad-3d9e-4fb8-9826-71be3e380c5a","iat":1797375091,"nbf":1797375091,...
+  06 sub=u-alfa role=MERCHANT tenant=loja-alfa
+  07 AUTHN: header authorization Bearer ausente
+  08 AUTHN: token invalido: SignatureException
+  09 3 pedidos, todos de loja-alfa
+  10 ABAC: lojista do tenant loja-alfa tentou acessar dados do tenant loja-beta
+  11 ABAC: pedido ORD-2001 pertence a outro tenant
+  12 3 produtos, todos de loja-alfa
+  13 2 repasses, todos de loja-alfa
+  14 4 repasses de 2 tenants
+  15 RBAC: papel COURIER nao autorizado para sa3.marketplace.v1.PayoutService/ListPayouts
+  16 ORD-1001,ORD-2002
+  17 19990 -> 21989 centavos (versao 2)
+  18 ABAC: variacao de 200% excede o limite de 50% para lojista (requer ADMIN)
+  19 ABAC: produto P-BETA-1 pertence a outro tenant
+  20 15990 -> 47970 centavos (versao 2)
+  21 RBAC: papel COURIER nao autorizado para sa3.marketplace.v1.CatalogService/UpdateProductPrice
+  22 ORD-1001 agora IN_TRANSIT
+  23 ABAC: pedido ORD-1001 nao esta atribuido ao entregador u-maria
+  24 ABAC: entregador nao pode definir status CONFIRMED
+  25 ORD-1001 agora DELIVERED
+  26 ORD-1002 agora CONFIRMED
+  27 ABAC: lojista nao pode definir status DELIVERED
+  28 ABAC: pedido ORD-1002 pertence a outro tenant
+  29 transicao invalida DELIVERED -> CANCELED
+  30 ORD-2002 agora CANCELED
+  31 ORD-1001:IN_TRANSIT, ORD-1001:DELIVERED, ORD-1002:CONFIRMED
+  32 ORD-2002:CANCELED
+  33 ORD-1001:IN_TRANSIT, ORD-1001:DELIVERED, ORD-2002:CANCELED
+  34 ssl exception
+  35 mTLS: certificado 'marketplace-client' nao autorizado para sa3.audit.v1.AuditService/Append
+  36 RBAC: papel MERCHANT nao autorizado para sa3.audit.v1.AuditService/Query
+  37 2 alteracoes de preco registradas
+  38 51 registros integros, head=38306d78b121969b...
+
+== ULTIMOS 25 REGISTROS DA TRILHA DE AUDITORIA
+SEQ   LAMP   QUANDO (UTC)             SUJEITO        OPERACAO                                     RESULT   STATUS             MOTIVO
+28    46     2026-12-15T22:51:32.507Z u-alfa         CatalogService/UpdateProductPrice            DENIED   PERMISSION_DENIED  ABAC: produto P-BETA-1 pertence a outro tenant
+29    47     2026-12-15T22:51:32.580Z u-admin        IdentityService/Login                        SUCCESS  OK                 AUTHN: credenciais validas, JWT emitido (jti=444dc842-1342-4e0c-a8c...
+30    48     2026-12-15T22:51:32.591Z u-admin        CatalogService/ListProducts                  SUCCESS  OK                 ABAC: ADMIN com escopo global
+31    50     2026-12-15T22:51:32.606Z u-admin        CatalogService/UpdateProductPrice            SUCCESS  OK                 ABAC: ADMIN pode alterar qualquer preco
+32    51     2026-12-15T22:51:32.614Z u-admin        CatalogService/UpdateProductPrice            SUCCESS  OK                 ABAC: ADMIN pode alterar qualquer preco
+33    52     2026-12-15T22:51:32.687Z u-admin        IdentityService/Login                        SUCCESS  OK                 AUTHN: credenciais validas, JWT emitido (jti=2ae90a77-be88-4a69-96a...
+34    53     2026-12-15T22:51:32.699Z u-admin        CatalogService/ListProducts                  SUCCESS  OK                 ABAC: ADMIN com escopo global
+35    55     2026-12-15T22:51:32.711Z u-joao         CatalogService/UpdateProductPrice            DENIED   PERMISSION_DENIED  RBAC: papel COURIER nao autorizado para sa3.marketplace.v1.CatalogS...
+36    57     2026-12-15T22:51:32.741Z u-joao         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: COURIER autorizado a transicao READY_FOR_PICKUP -> IN_TRANSIT
+37    59     2026-12-15T22:51:32.749Z u-joao         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: COURIER autorizado a transicao READY_FOR_PICKUP -> IN_TRANSIT
+38    61     2026-12-15T22:51:32.766Z u-maria        OrderService/UpdateOrderStatus               DENIED   PERMISSION_DENIED  ABAC: pedido ORD-1001 nao esta atribuido ao entregador u-maria
+39    63     2026-12-15T22:51:32.780Z u-joao         OrderService/UpdateOrderStatus               DENIED   PERMISSION_DENIED  ABAC: entregador nao pode definir status CONFIRMED
+40    65     2026-12-15T22:51:32.796Z u-joao         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: COURIER autorizado a transicao IN_TRANSIT -> DELIVERED
+41    67     2026-12-15T22:51:32.804Z u-joao         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: COURIER autorizado a transicao IN_TRANSIT -> DELIVERED
+42    69     2026-12-15T22:51:32.818Z u-alfa         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: MERCHANT autorizado a transicao CREATED -> CONFIRMED
+43    71     2026-12-15T22:51:32.825Z u-alfa         OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: MERCHANT autorizado a transicao CREATED -> CONFIRMED
+44    73     2026-12-15T22:51:32.841Z u-alfa         OrderService/UpdateOrderStatus               DENIED   PERMISSION_DENIED  ABAC: lojista nao pode definir status DELIVERED
+45    75     2026-12-15T22:51:32.856Z u-beta         OrderService/UpdateOrderStatus               DENIED   PERMISSION_DENIED  ABAC: pedido ORD-1002 pertence a outro tenant
+46    77     2026-12-15T22:51:32.869Z u-admin        OrderService/UpdateOrderStatus               ERROR    FAILED_PRECONDITION transicao invalida DELIVERED -> CANCELED
+47    79     2026-12-15T22:51:32.883Z u-admin        OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: ADMIN autorizado a transicao CONFIRMED -> CANCELED
+48    81     2026-12-15T22:51:32.889Z u-admin        OrderService/UpdateOrderStatus               SUCCESS  OK                 ABAC: ADMIN autorizado a transicao CONFIRMED -> CANCELED
+49    84     2026-12-15T22:51:34.574Z cert:market... AuditService/Append                          DENIED   PERMISSION_DENIED  mTLS: certificado 'marketplace-client' nao autorizado para sa3.audi...
+50    87     2026-12-15T22:51:34.621Z u-alfa         AuditService/Query                           DENIED   PERMISSION_DENIED  RBAC: papel MERCHANT nao autorizado para sa3.audit.v1.AuditService/...
+51    90     2026-12-15T22:51:34.638Z u-admin        AuditService/Query                           SUCCESS  OK                 RBAC: papel ADMIN autorizado
+52    93     2026-12-15T22:51:34.658Z u-admin        AuditService/VerifyChain                     SUCCESS  OK                 RBAC: papel ADMIN autorizado
+============================================================
+  RESULTADO: 38/38 cenarios com o comportamento esperado
+============================================================
