@@ -1,0 +1,7 @@
+# Tentativas de alterar a trilha direto no PostgreSQL (audit_db.audit_events)
+audit_app UPDATE:  ERROR:  permission denied for table audit_events 
+audit_app DELETE:  ERROR:  permission denied for table audit_events 
+audit_app TRUNCATE:ERROR:  permission denied for table audit_events 
+postgres UPDATE:   ERROR:  trilha de auditoria e append-only: operacao UPDATE bloqueada CONTEXTO:  PL/pgSQL function audit_block_mutation() line 3 at RAISE 
+postgres DELETE:   ERROR:  trilha de auditoria e append-only: operacao DELETE bloqueada CONTEXTO:  PL/pgSQL function audit_block_mutation() line 3 at RAISE 
+postgres TRUNCATE: ERROR:  trilha de auditoria e append-only: operacao TRUNCATE bloqueada CONTEXTO:  PL/pgSQL function audit_block_mutation() line 3 at RAISE 

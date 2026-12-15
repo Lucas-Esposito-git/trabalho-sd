@@ -1,0 +1,11 @@
+Benchmark: 1000 iteracoes por cenario (apos aquecimento), 8 threads no teste de vazao
+
+CENARIO                                               N    MEDIA      P50      P95      P99
+                                                            (ms)     (ms)     (ms)     (ms)
+Rejeitada sem token (UNAUTHENTICATED)              1000     5.16     4.98     6.98     8.32
+ListProducts autorizada (JWT+RBAC+ABAC+SQL)        1000     4.69     4.49     6.29     7.37
+ListOrders autorizada (JWT+RBAC+ABAC+SQL)          1000     3.79     3.69     4.73     5.55
+UpdateProductPrice (tx + auditoria sincrona)        250     7.74     6.28     8.66    30.02
+Login (BCrypt + assinatura RS256)                    50    66.63    65.99    72.74    73.17
+
+Vazao ListOrders com 8 threads: 1000 chamadas em 1.75 s = 571 chamadas/s

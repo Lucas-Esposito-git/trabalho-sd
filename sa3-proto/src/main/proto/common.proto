@@ -1,0 +1,16 @@
+// SA3 Marketplace - tipos compartilhados entre todos os servicos.
+syntax = "proto3";
+
+package sa3.common.v1;
+
+option java_multiple_files = true;
+option java_package = "br.senai.fatesg.sa3.proto.common";
+option java_outer_classname = "CommonProto";
+
+// Papeis (RBAC) dos usuarios da plataforma de marketplace.
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ADMIN = 1;     // administrador da plataforma (acesso global)
+  MERCHANT = 2;  // lojista (acesso restrito ao proprio tenant)
+  COURIER = 3;   // entregador (acesso restrito aos pedidos atribuidos a ele)
+}

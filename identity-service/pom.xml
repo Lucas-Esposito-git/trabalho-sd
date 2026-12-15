@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>br.senai.fatesg.sa3</groupId>
+        <artifactId>sa3-marketplace-grpc</artifactId>
+        <version>1.0.0</version>
+    </parent>
+    <artifactId>identity-service</artifactId>
+    <name>identity-service (Autenticacao - emissor de JWT)</name>
+
+    <properties>
+        <main.class>br.senai.fatesg.sa3.identity.IdentityServer</main.class>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>br.senai.fatesg.sa3</groupId>
+            <artifactId>sa3-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>identity-service</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
