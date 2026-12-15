@@ -1,0 +1,100 @@
+// SA3 Marketplace - Servico de Auditoria.
+// Trilha append-only com encadeamento de hashes SHA-256 (hash chain),
+// relogio logico de Lamport e timestamp fisico. Escrita permitida apenas
+// a servicos autenticados por mTLS; consulta somente para ADMIN (JWT).
+syntax = "proto3";
+
+package sa3.audit.v1;
+
+option java_multiple_files = true;
+option java_package = "br.senai.fatesg.sa3.proto.audit";
+option java_outer_classname = "AuditProto";
+
+service AuditService {
+  // Unario: registra um evento (chamado de forma sincrona pelos servicos).
+  rpc Append (AuditEvent) returns (AppendAck);
+  // Client streaming: reenvio em lote de eventos retidos na outbox local.
+  rpc AppendBatch (stream AuditEvent) returns (AppendBatchAck);
+  // Server streaming: consulta da trilha (somente ADMIN).
+  rpc Query (AuditQuery) returns (stream AuditRecord);
+  // Recalcula o encadeamento de hashes e detecta adulteracao (somente ADMIN).
+  rpc VerifyChain (VerifyChainRequest) returns (VerifyChainResponse);
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  ACCESS_ATTEMPT = 1;        // toda chamada RPC (sucesso ou falha)
+  LOGIN_ATTEMPT = 2;         // autenticacao por usuario/senha
+  PRICE_CHANGE = 3;          // alteracao de preco (valor anterior/novo)
+  ORDER_STATUS_CHANGE = 4;   // transicao de status de pedido
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  SUCCESS = 1;
+  DENIED = 2;                // falha de autenticacao ou autorizacao
+  ERROR = 3;                 // falha de negocio/infraestrutura
+}
+
+message AuditEvent {
+  string event_id = 1;               // UUID gerado na origem (idempotencia)
+  EventType event_type = 2;
+  Outcome outcome = 3;
+  int64 lamport_ts = 4;              // relogio logico do no emissor
+  int64 physical_ts_epoch_ms = 5;    // relogio fisico do no emissor
+  string subject = 6;                // usuario (sub do JWT ou login tentado)
+  string role = 7;
+  string tenant_id = 8;
+  string operation = 9;              // metodo gRPC completo invocado
+  string resource = 10;              // ex.: order:ORD-1001, product:P-ALFA-1
+  string status_code = 11;           // codigo gRPC final (OK, PERMISSION_DENIED...)
+  string reason = 12;                // motivo da decisao
+  string source_ip = 13;             // IP:porta de origem da chamada
+  string source_node = 14;           // no logico de origem (header x-node-id)
+  string request_id = 15;            // correlacao ponta a ponta (x-request-id)
+  string service = 16;               // servico que observou o evento
+  map<string, string> details = 17;  // ex.: old_price_cents, new_price_cents
+}
+
+message AppendAck {
+  int64 sequence = 1;
+  string hash = 2;
+  int64 audit_lamport_ts = 3;
+  bool duplicate = 4;                // true se event_id ja havia sido gravado
+}
+
+message AppendBatchAck {
+  int32 received = 1;
+  int32 stored = 2;
+  int32 duplicates = 3;
+  int64 last_sequence = 4;
+}
+
+message AuditQuery {
+  string subject = 1;                // filtros opcionais
+  string tenant_id = 2;
+  Outcome outcome = 3;
+  EventType event_type = 4;
+  int64 from_sequence = 5;
+  int32 limit = 6;                   // padrao 100, maximo 1000
+}
+
+message AuditRecord {
+  int64 sequence = 1;                // ordem total na trilha
+  AuditEvent event = 2;
+  int64 audit_lamport_ts = 3;        // max(local, recebido) + 1
+  int64 received_at_epoch_ms = 4;
+  string emitter_cn = 5;             // CN do certificado mTLS do emissor
+  string prev_hash = 6;
+  string hash = 7;
+}
+
+message VerifyChainRequest {}
+
+message VerifyChainResponse {
+  bool valid = 1;
+  int64 records_checked = 2;
+  int64 first_invalid_sequence = 3;  // 0 se valida
+  string message = 4;
+  string head_hash = 5;
+}
