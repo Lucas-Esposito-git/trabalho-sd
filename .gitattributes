@@ -1,0 +1,7 @@
+# Scripts executados dentro de containers Linux precisam de quebra de linha LF (inclusive se clonado no Windows)
+*.sh   text eol=lf
+*.sql  text eol=lf
+*.yml  text eol=lf
+Dockerfile text eol=lf
+*.java text
+*.proto text

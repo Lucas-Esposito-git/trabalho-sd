@@ -1,0 +1,19 @@
+# Maven
+target/
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+# Sistema
+.DS_Store
+Thumbs.db
+# Segredos e material criptografico NUNCA vao para o repositorio
+.env
+*.key
+*.pem
+*.crt
+*.p12
+certs/
