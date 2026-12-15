@@ -1,0 +1,160 @@
+# SA3 Marketplace Multi-Tenant - orquestracao completa
+#   docker compose up --build            -> sobe tudo e executa a demonstracao
+#   docker compose run --rm client bench -> mede latencia/vazao
+#   docker compose down -v               -> remove containers, volumes e certificados
+#
+# Redes:
+#   backend  (internal: sem acesso externo) -> postgres, audit-service e os servicos
+#   frontend                                -> identity, marketplace, audit (consulta) e cliente
+# O PostgreSQL fica apenas na rede interna e nao publica portas no host.
+name: sa3-marketplace
+
+x-service-common: &service-common
+  restart: unless-stopped
+  environment: &common-env
+    CERTS_DIR: /certs
+    JWT_ISSUER: sa3-identity
+    JWT_AUDIENCE: sa3-marketplace
+    JWT_PUBLIC_KEY: /certs/jwt-public.pem
+    AUDIT_HOST: audit-service
+    AUDIT_PORT: "50053"
+    AUDIT_OUTBOX_DIR: /var/lib/sa3/outbox
+  read_only: true
+  tmpfs:
+    - /tmp:rw,exec,nosuid,size=64m   # exec: Netty extrai sua biblioteca nativa (BoringSSL) em /tmp
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  certs:
+    build:
+      context: .
+      target: certs
+    image: sa3/certs:1.0
+    network_mode: none
+    volumes:
+      - certs:/certs
+      - jwt-signing:/signing
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_pw}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity_dev_pw}
+      MARKETPLACE_DB_PASSWORD: ${MARKETPLACE_DB_PASSWORD:-marketplace_dev_pw}
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:-audit_dev_pw}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d audit_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  audit-service:
+    <<: *service-common
+    build:
+      context: .
+      target: audit-service
+    image: sa3/audit-service:1.0
+    environment:
+      <<: *common-env
+      GRPC_PORT: "50053"
+      DB_URL: jdbc:postgresql://postgres:5432/audit_db
+      DB_USER: audit_app
+      DB_PASSWORD: ${AUDIT_DB_PASSWORD:-audit_dev_pw}
+    volumes:
+      - certs:/certs:ro
+    networks: [backend, frontend]
+    depends_on:
+      certs: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+    healthcheck: &tcp-health
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/$${GRPC_PORT}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  identity-service:
+    <<: *service-common
+    build:
+      context: .
+      target: identity-service
+    image: sa3/identity-service:1.0
+    environment:
+      <<: *common-env
+      GRPC_PORT: "50051"
+      DB_URL: jdbc:postgresql://postgres:5432/identity_db
+      DB_USER: identity_app
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity_dev_pw}
+      JWT_PRIVATE_KEY: /signing/jwt-private.pem
+      JWT_TTL_MINUTES: "15"
+    volumes:
+      - certs:/certs:ro
+      - jwt-signing:/signing:ro   # chave privada JWT: somente o identity-service
+      - identity-outbox:/var/lib/sa3/outbox
+    ports:
+      - "50051:50051"
+    networks: [backend, frontend]
+    depends_on:
+      audit-service: {condition: service_healthy}
+    healthcheck: *tcp-health
+
+  marketplace-service:
+    <<: *service-common
+    build:
+      context: .
+      target: marketplace-service
+    image: sa3/marketplace-service:1.0
+    environment:
+      <<: *common-env
+      GRPC_PORT: "50052"
+      DB_URL: jdbc:postgresql://postgres:5432/marketplace_db
+      DB_USER: marketplace_app
+      DB_PASSWORD: ${MARKETPLACE_DB_PASSWORD:-marketplace_dev_pw}
+    volumes:
+      - certs:/certs:ro
+      - marketplace-outbox:/var/lib/sa3/outbox
+    ports:
+      - "50052:50052"
+    networks: [backend, frontend]
+    depends_on:
+      audit-service: {condition: service_healthy}
+    healthcheck: *tcp-health
+
+  client:
+    build:
+      context: .
+      target: marketplace-client
+    image: sa3/marketplace-client:1.0
+    command: ["demo"]
+    restart: "no"
+    environment:
+      CERTS_DIR: /certs
+      NODE_ID: marketplace-cli@client-container
+      IDENTITY_HOST: identity-service
+      MARKETPLACE_HOST: marketplace-service
+      AUDIT_HOST: audit-service
+    volumes:
+      - certs:/certs:ro
+    networks: [frontend]
+    depends_on:
+      identity-service: {condition: service_healthy}
+      marketplace-service: {condition: service_healthy}
+      audit-service: {condition: service_healthy}
+
+volumes:
+  certs:
+  jwt-signing:
+  pgdata:
+  identity-outbox:
+  marketplace-outbox:
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
