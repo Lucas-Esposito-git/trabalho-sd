@@ -1,0 +1,7 @@
+# audit-service parado; lojista.alfa tenta alterar o preco de P-ALFA-2
+antes: 12990 centavos, versao 1
+RESULTADO: UNAVAILABLE - auditoria indisponivel: alteracao de preco abortada (fail-closed)
+depois: 12990 centavos, versao 1  (preco inalterado)
+
+# audit-service religado: outbox reenviada e cadeia verificada
+valida=true registros=5167 primeiro_invalido=0 mensagem=cadeia integra head=27d349217aa7ac510d16b7631bca0278cf54dd1b0279d6111c1693037ebf2ba0
